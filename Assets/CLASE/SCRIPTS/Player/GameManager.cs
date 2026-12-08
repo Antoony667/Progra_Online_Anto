@@ -92,15 +92,6 @@ public class GameManager : NetworkBehaviour
 
         RPC_ShowKill(killMessage, killer);
 
-        NetworkObject victimObject =
-            Runner.GetPlayerObject(victim);
-
-        if (victimObject != null &&
-            victimObject.IsValid)
-        {
-            Runner.Despawn(victimObject);
-        }
-
         PlayerRef winner = FindLastAlivePlayer();
 
         if (winner != PlayerRef.None)
@@ -113,6 +104,22 @@ public class GameManager : NetworkBehaviour
                 victim,
                 killer
             );
+        }
+        else
+        {
+            RPC_ShowLossForEliminated(
+                victim,
+                killer
+            );
+        }
+
+        NetworkObject victimObject =
+            Runner.GetPlayerObject(victim);
+
+        if (victimObject != null &&
+            victimObject.IsValid)
+        {
+            Runner.Despawn(victimObject);
         }
     }
 
@@ -168,6 +175,36 @@ public class GameManager : NetworkBehaviour
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_ShowLossForEliminated(
+        PlayerRef victim,
+        PlayerRef killer)
+    {
+        if (Runner.LocalPlayer != victim ||
+            GameUI.Instance == null)
+        {
+            return;
+        }
+
+        string causa;
+
+        if (killer == PlayerRef.None)
+        {
+            causa = "La tormenta te eliminó.";
+        }
+        else
+        {
+            causa =
+                $"El Jugador {killer.PlayerId} te eliminó.";
+        }
+
+        GameUI.Instance.ShowWinner(
+            "PERDISTE LA PARTIDA"
+        );
+
+        GameUI.Instance.ShowResultDetails(causa);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_EndMatch(
         PlayerRef winner,
         PlayerRef victim,
@@ -176,12 +213,7 @@ public class GameManager : NetworkBehaviour
         string message;
         string causa;
 
-        if (winner == PlayerRef.None)
-        {
-            message = "PARTIDA TERMINADA";
-            causa = "La partida terminó sin ganador.";
-        }
-        else if (Runner.LocalPlayer == winner)
+        if (Runner.LocalPlayer == winner)
         {
             message = "GANASTE LA PARTIDA";
 
@@ -220,8 +252,9 @@ public class GameManager : NetworkBehaviour
         }
         else
         {
-            message = "PARTIDA TERMINADA";
-            causa = "La partida terminó.";
+            // Ya había muerto antes y su pantalla
+            // de derrota ya está mostrada.
+            return;
         }
 
         if (GameUI.Instance != null)
@@ -252,7 +285,6 @@ public class GameManager : NetworkBehaviour
 
         Runner.SessionInfo.IsOpen = false;
         Runner.SessionInfo.IsVisible = false;
-
     }
 
     private void ActualizarMarcador()
