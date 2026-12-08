@@ -19,12 +19,15 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     [SerializeField] private UnityEvent eventos;
 
     public static event Action onSessionListUpdated;
-    public static List<SessionInfo> sessionList = new List<SessionInfo>();
+    public static List<SessionInfo> sessionList =
+        new List<SessionInfo>();
 
     [Header("UI")]
     [SerializeField] private GameObject startPanel;
     [SerializeField] private GameObject menuPanel;
     [SerializeField] private GameObject connectingPanel;
+    [SerializeField] private GameObject colorSelectionPanel;
+    [SerializeField] private GameObject canvasGameplay;
     [SerializeField] private TMP_InputField serverNameInput;
     [SerializeField] private TMP_Dropdown maxPlayersDropdown;
     [SerializeField] private Toggle privatePartyToggle;
@@ -39,6 +42,22 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         new Dictionary<PlayerRef, NetworkObject>();
 
     private bool conectando;
+    private bool regresandoAlMenu;
+    private bool enPartida;
+
+    private enum AccionDespuesDeColor
+    {
+        Ninguna,
+        CrearPartida,
+        PartidaRapida,
+        CrearLobbyPersonalizado,
+        UnirseASesion
+    }
+
+    private AccionDespuesDeColor accionPendiente;
+    private string sesionPendiente;
+
+    private static bool reintentarConexionAlCargar;
 
     private void Awake()
     {
@@ -51,6 +70,7 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         if (Input.anyKeyDown && !conectando)
         {
             conectando = true;
+
             startPanel.SetActive(false);
 
             await ConnectToServerLobby();
@@ -61,14 +81,56 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         connectingPanel.SetActive(true);
 
-        await Task.Yield();
+        StartGameResult result =
+            await networkRunner.JoinSessionLobby(
+                SessionLobby.Custom,
+                "Lobby de pruebas para clase"
+            );
 
-        await networkRunner.JoinSessionLobby(
-            SessionLobby.Custom,
-            "Lobby de pruebas para clase"
-        );
+        if (!result.Ok)
+        {
+            Debug.LogError(
+                "No se pudo entrar al lobby: " +
+                result.ShutdownReason
+            );
+
+            ErrorUI.Instance.ShowError(
+                "No se pudo conectar a Photon. Reintentando..."
+            );
+
+            reintentarConexionAlCargar = true;
+
+            await Task.Delay(2000);
+
+            SceneManager.LoadScene(0);
+            return;
+        }
+
+        Debug.Log("Conectado al lobby Photon.");
 
         connectingPanel.SetActive(false);
+
+        if (GameSession.HasLoggedIn)
+        {
+            ShowMenuAfterLogin();
+            return;
+        }
+
+        PlayFabManager playFabManager =
+            FindFirstObjectByType<PlayFabManager>();
+
+        if (playFabManager != null)
+        {
+            playFabManager.ShowLoginPanel();
+        }
+        else
+        {
+            Debug.LogError("No se encontró PlayFabManager.");
+        }
+    }
+
+    public void ShowMenuAfterLogin()
+    {
         menuPanel.SetActive(true);
     }
 
@@ -87,9 +149,19 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     private void Start()
     {
         networkRunner.AddCallbacks(this);
+
+        if (reintentarConexionAlCargar)
+        {
+            reintentarConexionAlCargar = false;
+            conectando = true;
+
+            startPanel.SetActive(false);
+
+            ConnectToServerLobby();
+        }
     }
 
-    private async Task StartGame(
+    private async Task<bool> StartGame(
         GameMode mode,
         string sessionName,
         int maxPlayers,
@@ -126,7 +198,25 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             Debug.LogError(
                 $"No se pudo iniciar la partida: {result.ShutdownReason}"
             );
+
+            ErrorUI.Instance.ShowError(
+                "No se pudo entrar a esa sala. Regresando al inicio..."
+            );
+
+            await Task.Delay(2000);
+
+            SceneManager.LoadScene(0);
+            return false;
         }
+
+        enPartida = true;
+
+        if (canvasGameplay != null)
+        {
+            canvasGameplay.SetActive(true);
+        }
+
+        return true;
     }
 
     public async void StartGameAsClient()
@@ -144,17 +234,112 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         );
     }
 
-    public async void StartGameAsHost()
+    private string CrearNombreAleatorio()
     {
-        string sessionName = serverNameInput.text;
-        int maxPlayers = maxPlayersDropdown.value + 2;
-        bool isPrivate = privatePartyToggle.isOn;
+        const string caracteres =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+        string nombre = "";
+
+        for (int i = 0; i < 6; i++)
+        {
+            nombre += caracteres[
+                UnityEngine.Random.Range(
+                    0,
+                    caracteres.Length
+                )
+            ];
+        }
+
+        return nombre;
+    }
+
+    public void MostrarSelectorParaCrearPartida()
+    {
+        accionPendiente =
+            AccionDespuesDeColor.CrearPartida;
+
+        colorSelectionPanel.SetActive(true);
+    }
+
+    public void MostrarSelectorParaQuickMatch()
+    {
+        accionPendiente =
+            AccionDespuesDeColor.PartidaRapida;
+
+        colorSelectionPanel.SetActive(true);
+    }
+
+    public void MostrarSelectorParaLobbyPersonalizado()
+    {
+        accionPendiente =
+            AccionDespuesDeColor.CrearLobbyPersonalizado;
+
+        colorSelectionPanel.SetActive(true);
+    }
+
+    public void MostrarSelectorParaUnirseASesion(
+        string sessionName)
+    {
+        accionPendiente =
+            AccionDespuesDeColor.UnirseASesion;
+
+        sesionPendiente = sessionName;
+
+        colorSelectionPanel.SetActive(true);
+    }
+
+    public void MostrarSelectorParaUnirsePorNombre()
+    {
+        string sessionName = joinSessionNameInput.text;
 
         if (string.IsNullOrWhiteSpace(sessionName))
         {
-            Debug.LogError("Escribe un nombre para la sesión.");
+            ErrorUI.Instance.ShowError(
+                "Escribe el nombre de la sala a la que quieres entrar."
+            );
             return;
         }
+
+        MostrarSelectorParaUnirseASesion(sessionName);
+    }
+
+    public void EjecutarAccionDespuesDeElegirColor()
+    {
+        colorSelectionPanel.SetActive(false);
+
+        switch (accionPendiente)
+        {
+            case AccionDespuesDeColor.CrearPartida:
+                StartGameAsHost();
+                break;
+
+            case AccionDespuesDeColor.PartidaRapida:
+                JoinQuickMatch();
+                break;
+
+            case AccionDespuesDeColor.CrearLobbyPersonalizado:
+                CreateCustomLobby();
+                break;
+
+            case AccionDespuesDeColor.UnirseASesion:
+                JoinSession(sesionPendiente);
+                break;
+        }
+
+        accionPendiente =
+            AccionDespuesDeColor.Ninguna;
+
+        sesionPendiente = "";
+    }
+
+    public async void StartGameAsHost()
+    {
+        string sessionName = CrearNombreAleatorio();
+        int maxPlayers = 2;
+        bool isPrivate = false;
+
+        Debug.Log("Partida creada: " + sessionName);
 
         menuPanel.SetActive(false);
         connectingPanel.SetActive(true);
@@ -165,6 +350,11 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             maxPlayers,
             isPrivate
         );
+
+        if (GameUI.Instance != null)
+        {
+            GameUI.Instance.SetWaitingForPlayer(true);
+        }
 
         connectingPanel.SetActive(false);
     }
@@ -184,13 +374,91 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         connectingPanel.SetActive(false);
     }
 
+    public async void CreateCustomLobby()
+    {
+        string sessionName = serverNameInput.text;
+        int maxPlayers = maxPlayersDropdown.value + 2;
+        bool isPrivate = privatePartyToggle.isOn;
+
+        if (string.IsNullOrWhiteSpace(sessionName))
+        {
+            ErrorUI.Instance.ShowError(
+                "Escribe un nombre para crear tu lobby."
+            );
+            return;
+        }
+
+        Debug.Log(
+            "Lobby personalizado creado: " +
+            sessionName
+        );
+
+        menuPanel.SetActive(false);
+        connectingPanel.SetActive(true);
+
+        await StartGame(
+            GameMode.Host,
+            sessionName,
+            maxPlayers,
+            isPrivate
+        );
+
+        if (GameUI.Instance != null)
+        {
+            GameUI.Instance.SetWaitingForPlayer(true);
+        }
+
+        connectingPanel.SetActive(false);
+    }
+
+    public async void JoinQuickMatch()
+    {
+        connectingPanel.SetActive(true);
+
+        await Task.Delay(1500);
+
+        foreach (SessionInfo session in sessionList)
+        {
+            bool tieneEspacio =
+                session.PlayerCount < session.MaxPlayers;
+
+            if (session.IsOpen && tieneEspacio)
+            {
+                Debug.Log(
+                    "Entrando a partida rápida: " +
+                    session.Name
+                );
+
+                menuPanel.SetActive(false);
+
+                await StartGame(
+                    GameMode.Client,
+                    session.Name,
+                    0,
+                    false
+                );
+
+                connectingPanel.SetActive(false);
+                return;
+            }
+        }
+
+        connectingPanel.SetActive(false);
+
+        ErrorUI.Instance.ShowError(
+            "No hay partidas disponibles con espacio."
+        );
+    }
+
     public void JoinSessionByName()
     {
         string sessionName = joinSessionNameInput.text;
 
         if (string.IsNullOrWhiteSpace(sessionName))
         {
-            Debug.LogError("Escribe el nombre de la sesión.");
+            ErrorUI.Instance.ShowError(
+                "Escribe el nombre de la sala a la que quieres entrar."
+            );
             return;
         }
 
@@ -206,15 +474,20 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             return;
         }
 
-        Vector2 mouseDelta = InputManager.Instance.GetMouseDelta();
-        Vector2 movement = InputManager.Instance.GetMoveInput();
+        Vector2 mouseDelta =
+            InputManager.Instance.GetMouseDelta();
+
+        Vector2 movement =
+            InputManager.Instance.GetMoveInput();
 
         NetworkInfoData data = new NetworkInfoData
         {
             movementAxis = movement,
-            runInputPressed = InputManager.Instance.WasRunInputPressed(),
+            runInputPressed =
+                InputManager.Instance.WasRunInputPressed(),
             movingBackwards = movement.y < 0f,
-            movingOnXAxis = Mathf.Abs(movement.x) > 0.01f,
+            movingOnXAxis =
+                Mathf.Abs(movement.x) > 0.01f,
             mouseDeltaX = mouseDelta.x,
             mouseDeltaY = mouseDelta.y
         };
@@ -252,7 +525,18 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             );
 
             players[player] = playerObject;
-            runner.SetPlayerObject(player, playerObject);
+
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.TryStartMatch(
+                    players.Count
+                );
+            }
+
+            runner.SetPlayerObject(
+                player,
+                playerObject
+            );
         }
 
         onPlayerJoined?.Invoke();
@@ -264,7 +548,8 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         if (!players.TryGetValue(
             player,
-            out NetworkObject playerObject))
+            out NetworkObject playerObject
+        ))
         {
             return;
         }
@@ -304,6 +589,26 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         NetworkRunner runner,
         ShutdownReason shutdownReason)
     {
+        if (regresandoAlMenu)
+        {
+            return;
+        }
+
+        if (enPartida)
+        {
+            MostrarErrorHostSalio();
+        }
+    }
+
+    private async void MostrarErrorHostSalio()
+    {
+        ErrorUI.Instance.ShowError(
+            "El host salió de la partida. Regresando al inicio..."
+        );
+
+        await Task.Delay(2000);
+
+        SceneManager.LoadScene(0);
     }
 
     public void OnSceneLoadDone(NetworkRunner runner)
@@ -369,11 +674,15 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     {
     }
 
-    public async void ReturnToMenuAfterDelay(float seconds)
+    public async void ReturnToGameMenu()
     {
-        int milliseconds = Mathf.RoundToInt(seconds * 1000f);
+        if (regresandoAlMenu)
+        {
+            return;
+        }
 
-        await Task.Delay(milliseconds);
+        regresandoAlMenu = true;
+        reintentarConexionAlCargar = true;
 
         if (networkRunner != null &&
             !networkRunner.IsShutdown)
@@ -382,6 +691,10 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         }
 
         Destroy(gameObject);
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
         SceneManager.LoadScene(0);
     }
 }

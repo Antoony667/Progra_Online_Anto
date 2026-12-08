@@ -21,6 +21,19 @@ public class Health : NetworkBehaviour
         }
     }
 
+    public override void Render()
+    {
+        if (Object.HasInputAuthority && GameUI.Instance != null)
+        {
+            GameUI.Instance.ShowHealthHUD();
+
+            GameUI.Instance.UpdateHealth(
+                ActualHealth,
+                maxHealth
+            );
+        }
+    }
+
     public void TakeDamage(int damage, PlayerRef attacker)
     {
         if (!Object.HasStateAuthority)

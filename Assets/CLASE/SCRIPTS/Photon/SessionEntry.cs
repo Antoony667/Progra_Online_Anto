@@ -26,7 +26,9 @@ public class SessionEntry : MonoBehaviour
 
         if (photonManager != null)
         {
-            photonManager.JoinSession(selectedSessionName);
+            photonManager.MostrarSelectorParaUnirseASesion(
+     selectedSessionName
+ );
         }
     }
 }

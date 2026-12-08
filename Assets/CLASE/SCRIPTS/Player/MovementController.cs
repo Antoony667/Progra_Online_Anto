@@ -38,6 +38,12 @@ public class MovementController : NetworkBehaviour
 
     public override void FixedUpdateNetwork()
     {
+        if (GameManager.Instance == null ||
+            !GameManager.Instance.PartidaIniciada)
+        {
+            return;
+        }
+
         if (!GetInput(out NetworkInfoData input))
             return;
 

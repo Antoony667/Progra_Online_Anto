@@ -21,32 +21,41 @@ public class LobbyManager : MonoBehaviour
     }
 
     public void OnSessionListUpdated()
-    {       
+    {
         foreach (Transform child in viewportContent)
         {
             Destroy(child.gameObject);
         }
 
-        if (PhotonManager.sessionList.Count == 0)
-        {
-            noSessionsFoundMsg.SetActive(true);
-        }
-        else
-        {
-            noSessionsFoundMsg.SetActive(false);
+        int salasDisponibles = 0;
 
-            for (int i = 0; i < PhotonManager.sessionList.Count; i++)
+        for (int i = 0; i < PhotonManager.sessionList.Count; i++)
+        {
+            SessionInfo sala = PhotonManager.sessionList[i];
+
+            bool tieneEspacio =
+                sala.PlayerCount < sala.MaxPlayers;
+
+            if (!sala.IsOpen || !tieneEspacio)
             {
-                GameObject session = Instantiate(sessionPrefab, viewportContent);
-
-                ServerDataStruct serverData = new ServerDataStruct();
-
-                serverData.serverName = PhotonManager.sessionList[i].Name;
-                serverData.currentPlayers = PhotonManager.sessionList[i].PlayerCount;
-                serverData.maxPlayers = PhotonManager.sessionList[i].MaxPlayers;
-
-                session.GetComponent<SessionEntry>().SetInfo(serverData);
+                continue;
             }
+
+            GameObject session =
+                Instantiate(sessionPrefab, viewportContent);
+
+            ServerDataStruct serverData = new ServerDataStruct();
+
+            serverData.serverName = sala.Name;
+            serverData.currentPlayers = sala.PlayerCount;
+            serverData.maxPlayers = sala.MaxPlayers;
+
+            session.GetComponent<SessionEntry>()
+                .SetInfo(serverData);
+
+            salasDisponibles++;
         }
+
+        noSessionsFoundMsg.SetActive(salasDisponibles == 0);
     }
 }

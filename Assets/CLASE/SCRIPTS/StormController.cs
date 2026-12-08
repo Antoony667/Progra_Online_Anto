@@ -22,6 +22,8 @@ public class StormController : NetworkBehaviour
 
     [Networked]
     private TickTimer WaitTimer { get; set; }
+    [Networked]
+    private NetworkBool stormTimerStarted { get; set; }
 
     [Networked]
     private float ClosingProgress { get; set; }
@@ -54,11 +56,7 @@ public class StormController : NetworkBehaviour
 
         if (Object.HasStateAuthority)
         {
-            WaitTimer = TickTimer.CreateFromSeconds(
-                Runner,
-                waitBeforeClosing
-            );
-
+            stormTimerStarted = false;
             ClosingProgress = 0f;
         }
     }
@@ -68,7 +66,25 @@ public class StormController : NetworkBehaviour
         if (!Object.HasStateAuthority)
             return;
 
-       
+        if (GameManager.Instance == null ||
+    !GameManager.Instance.PartidaIniciada)
+        {
+            return;
+        }
+
+        if (!stormTimerStarted)
+        {
+            WaitTimer = TickTimer.CreateFromSeconds(
+                Runner,
+                waitBeforeClosing
+            );
+
+            stormTimerStarted = true;
+
+            return;
+        }
+
+
         if (!WaitTimer.Expired(Runner))
             return;
 
@@ -175,6 +191,12 @@ public class StormController : NetworkBehaviour
       
         if (!Object.HasStateAuthority)
             return;
+
+        if (GameManager.Instance == null ||
+    !GameManager.Instance.PartidaIniciada)
+        {
+            return;
+        }
 
         Health health =
             other.GetComponentInParent<Health>();

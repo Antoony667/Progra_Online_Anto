@@ -17,14 +17,6 @@ public class UIManager : MonoBehaviour
         ShowStart();
     }
 
-    void Update()
-    {
-        if (startPanel.activeSelf && Input.anyKeyDown)
-        {
-            ShowMenu();
-        }
-    }
-
     public void ShowStart()
     {
         startPanel.SetActive(true);
@@ -79,4 +71,14 @@ public class UIManager : MonoBehaviour
     {
         noFoundText.SetActive(true);
     }
+
+    public void ExitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+    Application.Quit();
+#endif
+    }
+
 }
